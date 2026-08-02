@@ -29,7 +29,10 @@ def register(user: UserCreate):
 
 @router.post("/login")
 def login(user: UserLogin):
-    conn = get_db()
+    try:
+        conn = get_db()
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"Database connection failed: {str(e)}")
     cur = conn.cursor()
     try:
         cur.execute("SELECT * FROM users WHERE email = %s", (user.email,))
