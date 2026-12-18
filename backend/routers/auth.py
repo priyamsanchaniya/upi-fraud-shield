@@ -1,7 +1,9 @@
+import psycopg2
 from fastapi import APIRouter, HTTPException
-from passlib.context import CryptContext
-from database import get_db
 from models import UserCreate, UserLogin
+from passlib.context import CryptContext
+
+from database import get_db
 
 router = APIRouter()
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__rounds=12)
@@ -20,7 +22,7 @@ def register(user: UserCreate):
         new_user = cur.fetchone()
         conn.commit()
         return {"message": "User registered successfully", "user": new_user}
-    except Exception as e:
+    except psycopg2.Error as e:
         conn.rollback()
         raise HTTPException(status_code=400, detail=str(e))
     finally:
@@ -31,8 +33,8 @@ def register(user: UserCreate):
 def login(user: UserLogin):
     try:
         conn = get_db()
-    except Exception as e:
-        raise HTTPException(status_code=503, detail=f"Database connection failed: {str(e)}")
+    except psycopg2.OperationalError as e:
+        raise HTTPException(status_code=503, detail=f"Database connection failed: {e!s}")
     cur = conn.cursor()
     try:
         cur.execute("SELECT * FROM users WHERE email = %s", (user.email,))

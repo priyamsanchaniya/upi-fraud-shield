@@ -1,44 +1,108 @@
+from datetime import datetime, timedelta, timezone
+
+import psycopg2
 from fastapi import APIRouter, HTTPException
-from database import get_db
 from models import TransactionCreate
-from datetime import datetime
+
+from database import get_db
 
 router = APIRouter()
+
+IST = timezone(timedelta(hours=5, minutes=30))
+BLOCK_THRESHOLD = 35
+
 
 def analyze_fraud(receiver_upi: str, amount: float, device_id: str, user_id: int):
     conn = get_db()
     cur = conn.cursor()
-    cur.execute("SELECT AVG(amount) FROM transactions WHERE user_id = %s", (user_id,))
-    result = cur.fetchone()[0]
-    avg = float(result) if result else 500
-    if amount > avg * 2:
-        layer1 = min(int((amount / avg) * 20), 100)
-    else:
-        layer1 = 20
-    hour = datetime.now().hour
-    layer2 = 75 if (hour >= 22 or hour <= 6) else 30
-    cur.execute("SELECT trust_score FROM devices WHERE device_fingerprint = %s AND user_id = %s", (device_id, user_id))
-    device = cur.fetchone()
-    if device:
-        layer3 = 100 - device[0]
-    else:
-        layer3 = 75
-        cur.execute("INSERT INTO devices (user_id, device_fingerprint, trust_score) VALUES (%s, %s, %s)", (user_id, device_id, 25))
-    cur.execute("SELECT COUNT(*) FROM transactions WHERE receiver_upi = %s AND status = 'blocked'", (receiver_upi,))
-    flags = cur.fetchone()[0]
-    layer4 = min(flags * 30, 100)
-    risk_score = int((layer1 * 0.4) + (layer2 * 0.2) + (layer3 * 0.2) + (layer4 * 0.2))
-    reasons = []
-    if layer1 > 50: reasons.append(f"Amount {int(amount/avg)}x higher than normal")
-    if layer2 > 50: reasons.append("Unusual transaction time")
-    if layer3 > 50: reasons.append("Untrusted device")
-    if layer4 > 50: reasons.append(f"Receiver flagged {flags} times before")
-    fraud_reason = " and ".join(reasons) if reasons else None
-    status = "blocked" if risk_score > 35 else "safe"
-    conn.commit()
-    cur.close()
-    conn.close()
-    return {"layer1": layer1, "layer2": layer2, "layer3": layer3, "layer4": layer4, "risk_score": risk_score, "status": status, "fraud_reason": fraud_reason}
+    try:
+        # Layer 1: amount vs user's average spending (smooth scale)
+        cur.execute("SELECT AVG(amount) FROM transactions WHERE user_id = %s", (user_id,))
+        result = cur.fetchone()[0]
+        avg = float(result) if result else 500
+        ratio = amount / avg if avg > 0 else 1
+        layer1 = max(10, min(int(ratio * 20), 100))
+
+        # Layer 2: behavior = time of day (IST) + transaction velocity
+        hour = datetime.now(IST).hour
+        if hour <= 4:
+            layer2 = 80
+        elif hour == 5 or hour >= 23:
+            layer2 = 60
+        else:
+            layer2 = 20
+        cur.execute(
+            "SELECT COUNT(*) FROM transactions WHERE user_id = %s "
+            "AND transaction_time > NOW() - INTERVAL '10 minutes'",
+            (user_id,),
+        )
+        recent = cur.fetchone()[0]
+        velocity = min(recent * 15, 40)
+        layer2 = min(layer2 + velocity, 100)
+
+        # Layer 3: device trust (new device = risky, trust grows on safe use)
+        cur.execute(
+            "SELECT trust_score FROM devices WHERE device_fingerprint = %s AND user_id = %s",
+            (device_id, user_id),
+        )
+        device = cur.fetchone()
+        known_device = device is not None
+        trust = device[0] if device else 25
+        layer3 = 100 - trust
+
+        # Layer 4: receiver history (flags from all users + first-time receiver)
+        cur.execute(
+            "SELECT COUNT(*) FROM transactions WHERE receiver_upi = %s AND status = 'blocked'",
+            (receiver_upi,),
+        )
+        flags = cur.fetchone()[0]
+        cur.execute(
+            "SELECT COUNT(*) FROM transactions WHERE receiver_upi = %s AND user_id = %s",
+            (receiver_upi, user_id),
+        )
+        paid_before = cur.fetchone()[0]
+        first_time_receiver = paid_before == 0
+        layer4 = min(flags * 30 + (25 if first_time_receiver else 0), 100)
+
+        risk_score = int((layer1 * 0.4) + (layer2 * 0.2) + (layer3 * 0.2) + (layer4 * 0.2))
+        status = "blocked" if risk_score > BLOCK_THRESHOLD else "safe"
+
+        # Layer 5: explanation
+        reasons = []
+        if layer1 > 50:
+            reasons.append(f"Amount {int(ratio)}x higher than normal")
+        if hour <= 5 or hour >= 23:
+            reasons.append("Unusual transaction time")
+        if recent >= 3:
+            reasons.append(f"{recent} transactions in last 10 minutes")
+        if layer3 > 50:
+            reasons.append("Untrusted device")
+        if flags > 0:
+            reasons.append(f"Receiver flagged {flags} times before")
+        if first_time_receiver and layer4 > 50:
+            reasons.append("First payment to this receiver")
+        fraud_reason = " and ".join(reasons) if reasons else None
+
+        # Update device trust based on outcome
+        if known_device:
+            new_trust = min(trust + 10, 100) if status == "safe" else max(trust - 15, 0)
+            cur.execute(
+                "UPDATE devices SET trust_score = %s WHERE device_fingerprint = %s AND user_id = %s",
+                (new_trust, device_id, user_id),
+            )
+        else:
+            cur.execute(
+                "INSERT INTO devices (user_id, device_fingerprint, trust_score) VALUES (%s, %s, %s)",
+                (user_id, device_id, 25),
+            )
+
+        conn.commit()
+        return {"layer1": layer1, "layer2": layer2, "layer3": layer3, "layer4": layer4,
+                "risk_score": risk_score, "status": status, "fraud_reason": fraud_reason}
+    finally:
+        cur.close()
+        conn.close()
+
 
 @router.post("/analyze/{user_id}")
 def analyze_transaction(user_id: int, txn: TransactionCreate):
@@ -60,7 +124,7 @@ def analyze_transaction(user_id: int, txn: TransactionCreate):
             )
         conn.commit()
         return {"transaction_id": txn_id, **result}
-    except Exception as e:
+    except psycopg2.Error as e:
         conn.rollback()
         raise HTTPException(status_code=400, detail=str(e))
     finally:
