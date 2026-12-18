@@ -43,6 +43,48 @@ const Analyzer = ({ userId }) => {
   const getRiskColor = (score) => score > 35 ? '#ef4444' : score >= 25 ? '#f59e0b' : '#22c55e';
   const highRisk = result?.status === 'blocked';
 
+  const downloadReport = () => {
+    if (!result) return;
+    const generatedAt = new Date().toLocaleString('en-IN');
+    const report = [
+      'UPI FRAUD SHIELD — TRANSACTION RISK ASSESSMENT',
+      '================================================',
+      `Generated: ${generatedAt}`,
+      `Transaction reference: ${result.transaction_id ?? 'Not provided'}`,
+      `Receiver UPI: ${form.receiver_upi.trim()}`,
+      `Amount: ₹${Number(form.amount).toLocaleString('en-IN')}`,
+      `Risk score: ${result.risk_score}/100`,
+      `Assessment: ${highRisk ? 'HIGH RISK — REVIEW' : 'LOWER RISK — REVIEW'}`,
+      'High-risk flag threshold: score above 35',
+      '',
+      'LAYER SCORES',
+      `1. Transaction / amount: ${result.layer1 ?? 'N/A'}/100`,
+      `2. Behavior / time and velocity: ${result.layer2 ?? 'N/A'}/100`,
+      `3. Device trust: ${result.layer3 ?? 'N/A'}/100`,
+      `4. Receiver history: ${result.layer4 ?? 'N/A'}/100`,
+      '',
+      'MODEL EXPLANATION',
+      result.fraud_reason || 'No specific risk reason was returned by the model.',
+      '',
+      'RECOMMENDED NEXT STEPS',
+      highRisk
+        ? 'Pause and independently verify the recipient through a trusted channel. Do not proceed if anything seems unusual.'
+        : 'A lower score is not a guarantee of safety. Verify the UPI ID and amount in your payment app before proceeding.',
+      '',
+      'IMPORTANT LIMITATION',
+      'This prototype provides a rules-based risk assessment only. It does not initiate, authorize, or block UPI payments, and it cannot guarantee that a transaction is safe or fraudulent.',
+    ].join('\\n');
+    const blob = new Blob([report], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `upi-risk-report-${result.transaction_id ?? Date.now()}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div style={styles.container}>
       <h2 style={styles.heading}>Analyze Transaction</h2>
@@ -105,6 +147,7 @@ const Analyzer = ({ userId }) => {
                   </div>
                 ))}
               </div>
+              <button type="button" style={styles.reportBtn} onClick={downloadReport}>⬇ Download Detailed Report (.txt)</button>
             </div>
           )}
         </div>
@@ -134,6 +177,7 @@ const styles = {
   riskLabel: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' },
   barBg: { height: '8px', background: '#0f172a', borderRadius: '4px', overflow: 'hidden' },
   barFill: { height: '100%', borderRadius: '4px', transition: 'width 0.5s' },
+  reportBtn: { width: '100%', padding: '11px 14px', marginTop: '16px', background: '#0f172a', color: '#bfdbfe', border: '1px solid #3b82f6', borderRadius: '8px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' },
   layerGrid: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' },
   layerItem: { background: '#0f172a', borderRadius: '8px', padding: '12px', border: '1px solid #334155' },
 };

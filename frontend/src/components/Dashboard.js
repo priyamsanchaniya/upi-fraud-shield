@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { getStats } from '../api';
+import { getStats, getHistory } from '../api';
+import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 
 const Dashboard = ({ userId }) => {
   const [stats, setStats] = useState({
@@ -7,10 +8,22 @@ const Dashboard = ({ userId }) => {
     frauds_blocked: 0,
     amount_saved: 0
   });
+  const [riskTrend, setRiskTrend] = useState([]);
 
   useEffect(() => {
     if (userId) {
       getStats(userId).then(res => setStats(res.data)).catch(() => {});
+      getHistory(userId).then(res => {
+        const points = [...res.data]
+          .sort((a, b) => new Date(a.transaction_time) - new Date(b.transaction_time))
+          .slice(-10)
+          .map((txn, index) => ({
+            name: new Date(txn.transaction_time).toLocaleDateString(),
+            score: Number(txn.risk_score) || 0,
+            index: index + 1,
+          }));
+        setRiskTrend(points);
+      }).catch(() => setRiskTrend([]));
     }
   }, [userId]);
 
@@ -38,6 +51,24 @@ const Dashboard = ({ userId }) => {
       </div>
 
       <p style={styles.metricNote}>Prototype metrics: flagged totals describe transactions marked high risk by this rules-based model. They are not proof of fraud prevented or money saved; model accuracy has not been independently measured.</p>
+
+      <div style={styles.chartBox}>
+        <div style={styles.infoTitle}>Risk Score Trend · Recent 10 Transactions</div>
+        {riskTrend.length > 0 ? (
+          <div style={{ width: '100%', height: 260 }}>
+            <ResponsiveContainer>
+              <LineChart data={riskTrend} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
+                <CartesianGrid stroke="#334155" strokeDasharray="3 3" />
+                <XAxis dataKey="index" tickFormatter={(value) => `#${value}`} stroke="#94a3b8" />
+                <YAxis domain={[0, 100]} stroke="#94a3b8" />
+                <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155', borderRadius: 8, color: '#f1f5f9' }} labelFormatter={(value) => `Transaction #${value}`} formatter={(value, name, item) => [`${value}/100 · ${item.payload.name}`, 'Risk score']} />
+                <Line type="monotone" dataKey="score" stroke="#60a5fa" strokeWidth={3} dot={{ r: 4, fill: '#60a5fa' }} activeDot={{ r: 6 }} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        ) : <div style={styles.chartEmpty}>No transaction history yet. Analyze transactions to build your risk trend.</div>}
+        <div style={styles.chartCaption}>Scores are historical model assessments, not proof that a transaction was fraudulent or prevented.</div>
+      </div>
 
       <div style={styles.infoBox}>
         <div style={styles.infoTitle}>🛡️ How 5-Layer Risk Assessment Works</div>
@@ -76,6 +107,9 @@ const styles = {
   cardIcon: { fontSize: '22px' },
   cardValue: { fontSize: '28px', fontWeight: '700' },
   metricNote: { color: '#cbd5e1', background: '#172554', border: '1px solid #1d4ed8', borderRadius: '8px', padding: '12px 14px', fontSize: '12px', lineHeight: 1.6, margin: '-8px 0 20px' },
+  chartBox: { background: '#1e293b', borderRadius: '12px', padding: '24px', border: '1px solid #334155', marginBottom: '20px' },
+  chartEmpty: { color: '#94a3b8', textAlign: 'center', padding: '60px 12px', fontSize: '14px' },
+  chartCaption: { color: '#64748b', fontSize: '11px', lineHeight: 1.5, marginTop: '8px' },
   infoBox: { background: '#1e293b', borderRadius: '12px', padding: '24px', border: '1px solid #334155' },
   infoTitle: { color: '#f1f5f9', fontSize: '16px', fontWeight: '600', marginBottom: '20px' },
   layers: { display: 'flex', flexDirection: 'column', gap: '16px' },
