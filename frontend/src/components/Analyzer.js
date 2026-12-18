@@ -45,44 +45,30 @@ const Analyzer = ({ userId }) => {
 
   const downloadReport = () => {
     if (!result) return;
+    const safe = (value) => String(value ?? '—').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
     const generatedAt = new Date().toLocaleString('en-IN');
-    const report = [
-      'UPI FRAUD SHIELD — TRANSACTION RISK ASSESSMENT',
-      '================================================',
-      `Generated: ${generatedAt}`,
-      `Transaction reference: ${result.transaction_id ?? 'Not provided'}`,
-      `Receiver UPI: ${form.receiver_upi.trim()}`,
-      `Amount: ₹${Number(form.amount).toLocaleString('en-IN')}`,
-      `Risk score: ${result.risk_score}/100`,
-      `Assessment: ${highRisk ? 'HIGH RISK — REVIEW' : 'LOWER RISK — REVIEW'}`,
-      'High-risk flag threshold: score above 35',
-      '',
-      'LAYER SCORES',
-      `1. Transaction / amount: ${result.layer1 ?? 'N/A'}/100`,
-      `2. Behavior / time and velocity: ${result.layer2 ?? 'N/A'}/100`,
-      `3. Device trust: ${result.layer3 ?? 'N/A'}/100`,
-      `4. Receiver history: ${result.layer4 ?? 'N/A'}/100`,
-      '',
-      'MODEL EXPLANATION',
-      result.fraud_reason || 'No specific risk reason was returned by the model.',
-      '',
-      'RECOMMENDED NEXT STEPS',
-      highRisk
-        ? 'Pause and independently verify the recipient through a trusted channel. Do not proceed if anything seems unusual.'
-        : 'A lower score is not a guarantee of safety. Verify the UPI ID and amount in your payment app before proceeding.',
-      '',
-      'IMPORTANT LIMITATION',
-      'This prototype provides a rules-based risk assessment only. It does not initiate, authorize, or block UPI payments, and it cannot guarantee that a transaction is safe or fraudulent.',
-    ].join('\\n');
-    const blob = new Blob([report], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `upi-risk-report-${result.transaction_id ?? Date.now()}.txt`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    const score = Math.max(0, Math.min(100, Number(result.risk_score) || 0));
+    const accent = highRisk ? '#b42318' : '#16803c';
+    const advice = highRisk
+      ? 'Pause before paying. Independently verify the recipient using a trusted contact method. Never share your UPI PIN or OTP.'
+      : 'A lower score is not a guarantee of safety. Verify the receiver UPI ID and amount in your payment app before approving.';
+    const layers = [
+      ['Transaction / amount', result.layer1],
+      ['Behavior / time and velocity', result.layer2],
+      ['Device trust', result.layer3],
+      ['Receiver history', result.layer4],
+    ];
+    const layerRows = layers.map(([label, value], index) => `<tr><td>${index + 1}</td><td>${safe(label)}</td><td><strong>${safe(value)} / 100</strong></td></tr>`).join('');
+    const reportWindow = window.open('', '_blank');
+    if (!reportWindow) {
+      setError('Your browser blocked the report window. Allow pop-ups for this site and try again.');
+      return;
+    }
+    reportWindow.opener = null;
+    reportWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>UPI Fraud Shield Risk Report</title><style>
+      *{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#172033;background:#f1f5f9;margin:0;padding:32px}.sheet{max-width:820px;margin:0 auto;background:#fff;padding:42px;border-radius:14px;box-shadow:0 8px 30px #0f172a18}.top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #e2e8f0;padding-bottom:20px}.brand{font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:#475569;font-weight:700}.title{font-size:26px;margin:8px 0 4px}.muted{color:#64748b;font-size:12px}.badge{display:inline-block;padding:9px 13px;border-radius:8px;color:${accent};background:${highRisk ? '#fef2f2' : '#f0fdf4'};font-weight:700;font-size:13px}.score{margin:24px 0;padding:20px;border:1px solid #e2e8f0;border-radius:10px}.scoreline{display:flex;justify-content:space-between;font-weight:700}.track{height:12px;background:#e2e8f0;border-radius:20px;margin-top:12px;overflow:hidden}.fill{height:100%;width:${score}%;background:${accent}}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0}.field{padding:13px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px}.label{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.7px;color:#64748b;margin-bottom:6px}.value{font-size:14px;font-weight:600;overflow-wrap:anywhere}h2{font-size:16px;margin:24px 0 10px}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:11px;border-bottom:1px solid #e2e8f0}th{background:#f8fafc;color:#475569}.callout{padding:15px;border-left:4px solid ${accent};background:#f8fafc;border-radius:6px;line-height:1.55;font-size:13px}.foot{border-top:1px solid #e2e8f0;margin-top:24px;padding-top:14px;color:#64748b;font-size:10px;line-height:1.55}.print{display:block;margin:0 auto 18px;padding:11px 18px;border:0;border-radius:7px;background:#2563eb;color:white;font-weight:700;cursor:pointer}@media print{body{background:#fff;padding:0}.sheet{box-shadow:none;padding:20px;max-width:none}.print{display:none}@page{size:A4;margin:14mm}}
+      </style></head><body><button class="print" onclick="window.print()">Save / Print as PDF</button><main class="sheet"><header class="top"><div><div class="brand">UPI Fraud Shield · Assessment Report</div><h1 class="title">Transaction Risk Report</h1><div class="muted">Generated ${safe(generatedAt)} · Reference ${safe(result.transaction_id ?? 'Not provided')}</div></div><div class="badge">${highRisk ? 'HIGH RISK · REVIEW' : 'LOWER RISK · REVIEW'}</div></header><section class="score"><div class="scoreline"><span>Overall risk score</span><span>${score} / 100</span></div><div class="track"><div class="fill"></div></div><p class="muted">High-risk flag threshold: score above 35. This is a risk flag, not a payment block.</p></section><section class="grid"><div class="field"><span class="label">Receiver UPI ID</span><span class="value">${safe(form.receiver_upi.trim())}</span></div><div class="field"><span class="label">Transaction amount</span><span class="value">₹${Number(form.amount).toLocaleString('en-IN')}</span></div><div class="field"><span class="label">Assessment result</span><span class="value">${highRisk ? 'High risk — review before proceeding' : 'Lower risk — still verify details'}</span></div><div class="field"><span class="label">Model type</span><span class="value">Rules-based prototype</span></div></section><h2>Risk factor breakdown</h2><table><thead><tr><th>#</th><th>Signal layer</th><th>Score</th></tr></thead><tbody>${layerRows}</tbody></table><h2>Model explanation</h2><div class="callout">${safe(result.fraud_reason || 'No specific risk reason was returned by the model.')}</div><h2>Recommended next steps</h2><div class="callout">${safe(advice)}</div><footer class="foot"><strong>Important limitations:</strong> This prototype provides an indicative rules-based assessment only. It does not initiate, authorize, or block UPI payments. The score is not proof of fraud or safety; independently verify all payment details. Never share your UPI PIN or OTP.<br><br>Confidentiality: This report contains transaction information. Store and share it carefully.</footer></main><script>window.addEventListener('load',()=>setTimeout(()=>window.print(),350));</script></body></html>`);
+    reportWindow.document.close();
   };
 
   return (
@@ -147,7 +133,7 @@ const Analyzer = ({ userId }) => {
                   </div>
                 ))}
               </div>
-              <button type="button" style={styles.reportBtn} onClick={downloadReport}>⬇ Download Detailed Report (.txt)</button>
+              <button type="button" style={styles.reportBtn} onClick={downloadReport}>🖨 Save Detailed Report as PDF</button>
             </div>
           )}
         </div>
