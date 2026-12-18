@@ -5,110 +5,103 @@ const Analyzer = ({ userId }) => {
   const [form, setForm] = useState({ receiver_upi: '', amount: '', device_id: 'web-device-001' });
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
-  const handleAnalyze = async () => {
-    if (!form.receiver_upi || !form.amount) return alert('બધા fields ભરો!');
+  const handleAnalyze = async (event) => {
+    event.preventDefault();
+    setError('');
+    setResult(null);
+    const upi = form.receiver_upi.trim();
+    const amount = Number(form.amount);
+    if (!/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(upi)) {
+      setError('Enter a valid UPI ID, for example name@bank.');
+      return;
+    }
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 10000000) {
+      setError('Enter an amount greater than ₹0 and no more than ₹1,00,00,000.');
+      return;
+    }
+    if (!form.device_id.trim()) {
+      setError('Device ID is required.');
+      return;
+    }
     setLoading(true);
     try {
       const res = await analyzeTransaction(userId, {
-        receiver_upi: form.receiver_upi,
-        amount: parseFloat(form.amount),
-        device_id: form.device_id,
+        receiver_upi: upi,
+        amount,
+        device_id: form.device_id.trim(),
       });
       setResult(res.data);
     } catch (e) {
-      alert('Error: ' + e.message);
+      setError(e.response?.data?.detail || 'Could not analyze this transaction. Check your connection and try again.');
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
-  const getRiskColor = (score) => {
-    if (score >= 70) return '#ef4444';
-    if (score >= 40) return '#f59e0b';
-    return '#22c55e';
-  };
+  const getRiskColor = (score) => score > 35 ? '#ef4444' : score >= 25 ? '#f59e0b' : '#22c55e';
+  const highRisk = result?.status === 'blocked';
 
   return (
     <div style={styles.container}>
       <h2 style={styles.heading}>Analyze Transaction</h2>
+      <p style={styles.intro}>Review a transaction's risk signals before proceeding. This tool does not send or block payments.</p>
 
       <div style={styles.grid}>
-        <div style={styles.card}>
+        <form style={styles.card} onSubmit={handleAnalyze} noValidate>
           <div style={styles.cardTitle}>Transaction Details</div>
           <div style={styles.formGroup}>
-            <label style={styles.label}>Receiver UPI ID</label>
-            <input
-              style={styles.input}
-              placeholder="receiver@upi"
-              value={form.receiver_upi}
-              onChange={e => setForm({ ...form, receiver_upi: e.target.value })}
-            />
+            <label style={styles.label} htmlFor="receiver-upi">Receiver UPI ID</label>
+            <input id="receiver-upi" style={styles.input} placeholder="name@bank" autoComplete="off" value={form.receiver_upi} onChange={e => setForm({ ...form, receiver_upi: e.target.value })} />
           </div>
           <div style={styles.formGroup}>
-            <label style={styles.label}>Amount (₹)</label>
-            <input
-              style={styles.input}
-              placeholder="Enter amount"
-              type="number"
-              value={form.amount}
-              onChange={e => setForm({ ...form, amount: e.target.value })}
-            />
+            <label style={styles.label} htmlFor="amount">Amount (₹)</label>
+            <input id="amount" style={styles.input} placeholder="Enter amount" type="number" min="0.01" max="10000000" step="0.01" inputMode="decimal" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} />
           </div>
           <div style={styles.formGroup}>
-            <label style={styles.label}>Device ID</label>
-            <input
-              style={styles.input}
-              value={form.device_id}
-              onChange={e => setForm({ ...form, device_id: e.target.value })}
-            />
+            <label style={styles.label} htmlFor="device-id">Device ID</label>
+            <input id="device-id" style={styles.input} value={form.device_id} onChange={e => setForm({ ...form, device_id: e.target.value })} />
+            <small style={styles.help}>Demo device identifier used by the risk model.</small>
           </div>
-          <button
-            style={{ ...styles.btn, opacity: loading ? 0.7 : 1 }}
-            onClick={handleAnalyze}
-            disabled={loading}
-          >
-            {loading ? '🔄 Analyzing...' : '🔍 Run 5-Layer Analysis'}
+          {error && <div style={styles.error} role="alert">{error}</div>}
+          <button style={{ ...styles.btn, opacity: loading ? 0.7 : 1 }} type="submit" disabled={loading}>
+            {loading ? 'Analyzing…' : '🔍 Run 5-Layer Analysis'}
           </button>
-        </div>
+          <p style={styles.disclaimer}>Risk assessment only — always verify the recipient and payment details in your UPI app.</p>
+        </form>
 
-        <div style={styles.card}>
+        <div style={styles.card} aria-live="polite">
           <div style={styles.cardTitle}>Analysis Result</div>
           {!result ? (
-            <div style={styles.empty}>Enter transaction details and click analyze</div>
+            <div style={styles.empty}>Enter transaction details to see the risk assessment and contributing signals.</div>
           ) : (
             <div>
-              <div style={{ ...styles.verdict, background: result.status === 'blocked' ? '#450a0a' : '#052e16', borderColor: result.status === 'blocked' ? '#ef4444' : '#22c55e' }}>
-                <div style={{ fontSize: '32px' }}>{result.status === 'blocked' ? '🚫' : '✅'}</div>
+              <div style={{ ...styles.verdict, background: highRisk ? '#450a0a' : '#052e16', borderColor: highRisk ? '#ef4444' : '#22c55e' }}>
+                <div style={{ fontSize: '30px' }}>{highRisk ? '⚠️' : '✅'}</div>
                 <div>
-                  <div style={{ color: result.status === 'blocked' ? '#ef4444' : '#22c55e', fontWeight: '700', fontSize: '18px' }}>
-                    {result.status === 'blocked' ? 'TRANSACTION BLOCKED' : 'TRANSACTION SAFE'}
+                  <div style={{ color: highRisk ? '#ef4444' : '#22c55e', fontWeight: '700', fontSize: '17px' }}>
+                    {highRisk ? 'HIGH RISK — REVIEW' : 'LOWER RISK — REVIEW'}
                   </div>
-                  {result.fraud_reason && (
-                    <div style={{ color: '#94a3b8', fontSize: '13px', marginTop: '4px' }}>{result.fraud_reason}</div>
-                  )}
+                  <div style={styles.help}>This is a risk flag, not a payment block or guarantee of safety.</div>
+                  {result.fraud_reason && <div style={styles.reason}>{result.fraud_reason}</div>}
                 </div>
               </div>
-
               <div style={styles.riskBar}>
-                <div style={styles.riskLabel}>
-                  <span style={{ color: '#94a3b8' }}>Overall Risk Score</span>
-                  <span style={{ color: getRiskColor(result.risk_score), fontWeight: '700', fontSize: '20px' }}>{result.risk_score}/100</span>
-                </div>
-                <div style={styles.barBg}>
-                  <div style={{ ...styles.barFill, width: `${result.risk_score}%`, background: getRiskColor(result.risk_score) }} />
-                </div>
+                <div style={styles.riskLabel}><span style={{ color: '#94a3b8' }}>Risk score</span><span style={{ color: getRiskColor(result.risk_score), fontWeight: '700', fontSize: '20px' }}>{result.risk_score}/100</span></div>
+                <div style={styles.barBg} role="progressbar" aria-label="Risk score" aria-valuemin="0" aria-valuemax="100" aria-valuenow={result.risk_score}><div style={{ ...styles.barFill, width: `${Math.max(0, Math.min(100, Number(result.risk_score) || 0))}%`, background: getRiskColor(result.risk_score) }} /></div>
+                <small style={styles.help}>High-risk flag threshold: score above 35.</small>
               </div>
-
               <div style={styles.layerGrid}>
                 {[
-                  { label: 'Layer 1: Transaction', score: result.layer1 },
-                  { label: 'Layer 2: Behavior', score: result.layer2 },
-                  { label: 'Layer 3: Device', score: result.layer3 },
-                  { label: 'Layer 4: AI Anomaly', score: result.layer4 },
-                ].map((l, i) => (
-                  <div key={i} style={styles.layerItem}>
-                    <div style={{ color: '#94a3b8', fontSize: '12px' }}>{l.label}</div>
-                    <div style={{ color: getRiskColor(l.score), fontWeight: '700', fontSize: '18px' }}>{l.score}</div>
+                  { label: 'Layer 1 · Amount', score: result.layer1 },
+                  { label: 'Layer 2 · Behavior', score: result.layer2 },
+                  { label: 'Layer 3 · Device', score: result.layer3 },
+                  { label: 'Layer 4 · Receiver', score: result.layer4 },
+                ].map((layer) => (
+                  <div key={layer.label} style={styles.layerItem}>
+                    <div style={{ color: '#94a3b8', fontSize: '12px' }}>{layer.label}</div>
+                    <div style={{ color: getRiskColor(layer.score), fontWeight: '700', fontSize: '18px' }}>{layer.score ?? '—'}</div>
                   </div>
                 ))}
               </div>
@@ -122,37 +115,27 @@ const Analyzer = ({ userId }) => {
 
 const styles = {
   container: { padding: '24px' },
-  heading: { color: '#f1f5f9', fontSize: '22px', fontWeight: '600', marginBottom: '24px' },
-  grid: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' },
-  card: { background: '#1e293b', borderRadius: '12px', padding: '24px', border: '1px solid #334155' },
+  heading: { color: '#f1f5f9', fontSize: '22px', fontWeight: '600', marginBottom: '6px' },
+  intro: { color: '#94a3b8', fontSize: '14px', margin: '0 0 22px' },
+  grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: '16px', alignItems: 'start' },
+  card: { background: '#1e293b', borderRadius: '12px', padding: '24px', border: '1px solid #334155', minWidth: 0 },
   cardTitle: { color: '#f1f5f9', fontSize: '16px', fontWeight: '600', marginBottom: '20px' },
   formGroup: { marginBottom: '16px' },
-  label: { color: '#94a3b8', fontSize: '12px', display: 'block', marginBottom: '6px' },
-  input: {
-    width: '100%', padding: '10px 14px', background: '#0f172a',
-    border: '1px solid #334155', borderRadius: '8px',
-    color: '#f1f5f9', fontSize: '14px', boxSizing: 'border-box',
-  },
-  btn: {
-    width: '100%', padding: '12px', background: '#3b82f6',
-    color: 'white', border: 'none', borderRadius: '8px',
-    fontSize: '15px', fontWeight: '600', cursor: 'pointer', marginTop: '8px',
-  },
-  empty: { color: '#64748b', textAlign: 'center', padding: '40px 0', fontSize: '14px' },
-  verdict: {
-    display: 'flex', alignItems: 'center', gap: '16px',
-    padding: '16px', borderRadius: '10px', border: '1px solid',
-    marginBottom: '20px',
-  },
+  label: { color: '#cbd5e1', fontSize: '13px', display: 'block', marginBottom: '6px' },
+  input: { width: '100%', padding: '11px 14px', background: '#0f172a', border: '1px solid #475569', borderRadius: '8px', color: '#f1f5f9', fontSize: '14px', boxSizing: 'border-box' },
+  help: { display: 'block', color: '#94a3b8', fontSize: '12px', marginTop: '6px', lineHeight: 1.5 },
+  btn: { width: '100%', padding: '12px', background: '#3b82f6', color: 'white', border: 'none', borderRadius: '8px', fontSize: '15px', fontWeight: '600', cursor: 'pointer', marginTop: '8px' },
+  empty: { color: '#94a3b8', textAlign: 'center', padding: '40px 8px', fontSize: '14px', lineHeight: 1.6 },
+  error: { background: '#450a0a', color: '#fecaca', padding: '10px 12px', borderRadius: '8px', fontSize: '13px', marginBottom: '12px', border: '1px solid #7f1d1d' },
+  verdict: { display: 'flex', alignItems: 'flex-start', gap: '14px', padding: '16px', borderRadius: '10px', border: '1px solid', marginBottom: '20px' },
+  reason: { color: '#cbd5e1', fontSize: '13px', marginTop: '8px', lineHeight: 1.5 },
+  disclaimer: { color: '#94a3b8', fontSize: '11px', lineHeight: 1.5, margin: '12px 0 0' },
   riskBar: { marginBottom: '20px' },
   riskLabel: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' },
   barBg: { height: '8px', background: '#0f172a', borderRadius: '4px', overflow: 'hidden' },
   barFill: { height: '100%', borderRadius: '4px', transition: 'width 0.5s' },
-  layerGrid: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' },
-  layerItem: {
-    background: '#0f172a', borderRadius: '8px', padding: '12px',
-    border: '1px solid #334155',
-  },
+  layerGrid: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' },
+  layerItem: { background: '#0f172a', borderRadius: '8px', padding: '12px', border: '1px solid #334155' },
 };
 
 export default Analyzer;

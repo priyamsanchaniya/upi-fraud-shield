@@ -16,9 +16,9 @@ const Dashboard = ({ userId }) => {
 
   const cards = [
     { label: 'Total Transactions', value: stats.total_transactions, icon: '💳', color: '#3b82f6' },
-    { label: 'Frauds Blocked', value: stats.frauds_blocked, icon: '🚫', color: '#ef4444' },
-    { label: 'Amount Saved', value: `₹${stats.amount_saved.toLocaleString()}`, icon: '💰', color: '#22c55e' },
-    { label: 'AI Accuracy', value: '97.4%', icon: '🧠', color: '#a855f7' },
+    { label: 'High-Risk Flagged', value: stats.frauds_blocked, icon: '⚠️', color: '#ef4444' },
+    { label: 'High-Risk Amount', value: `₹${Number(stats.amount_saved || 0).toLocaleString('en-IN')}`, icon: '₹', color: '#22c55e' },
+    { label: 'Model Accuracy', value: 'Not measured', icon: '🧠', color: '#a855f7' },
   ];
 
   return (
@@ -37,8 +37,10 @@ const Dashboard = ({ userId }) => {
         ))}
       </div>
 
+      <p style={styles.metricNote}>Prototype metrics: flagged totals describe transactions marked high risk by this rules-based model. They are not proof of fraud prevented or money saved; model accuracy has not been independently measured.</p>
+
       <div style={styles.infoBox}>
-        <div style={styles.infoTitle}>🛡️ How 5-Layer Detection Works</div>
+        <div style={styles.infoTitle}>🛡️ How 5-Layer Risk Assessment Works</div>
         <div style={styles.layers}>
           {[
             { n: 1, name: 'Transaction Analysis', desc: 'Amount compared to your average spending' },
@@ -73,6 +75,7 @@ const styles = {
   cardLabel: { color: '#94a3b8', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px' },
   cardIcon: { fontSize: '22px' },
   cardValue: { fontSize: '28px', fontWeight: '700' },
+  metricNote: { color: '#cbd5e1', background: '#172554', border: '1px solid #1d4ed8', borderRadius: '8px', padding: '12px 14px', fontSize: '12px', lineHeight: 1.6, margin: '-8px 0 20px' },
   infoBox: { background: '#1e293b', borderRadius: '12px', padding: '24px', border: '1px solid #334155' },
   infoTitle: { color: '#f1f5f9', fontSize: '16px', fontWeight: '600', marginBottom: '20px' },
   layers: { display: 'flex', flexDirection: 'column', gap: '16px' },
