@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const API = axios.create({
-  baseURL: 'https://upi-fraud-shield-1nf9.onrender.com'
+  baseURL: 'https://upi-fraud-shield-1-blw5.onrender.com'
 });
 
 // Auth
